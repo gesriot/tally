@@ -1,5 +1,6 @@
 //! `tally-ui` – окно Tally. База – та же, что у консоли: `--db <ПУТЬ>`,
-//! иначе `TALLY_DB`, иначе `tally.db` в папке данных пользователя;
+//! иначе `TALLY_DB`, иначе `tally.db` в папке данных пользователя
+//! (с фичей `portable` – рядом с программой);
 //! `TALLY_TODAY` подменяет сегодняшний день.
 
 // В Windows окно запускается без консоли (двойной щелчок по exe).
@@ -123,7 +124,7 @@ fn run_instance(path: &std::path::Path, ipc: &Desktop, request: &ShowRequest) ->
 
     slint::BackendSelector::new()
         .backend_name("winit".into())
-        .renderer_name(tally_ui::RENDERER.into())
+        .renderer_name(tally_ui::renderer())
         .select()?;
     let window = AppWindow::new()?;
     let weak = window.as_weak();

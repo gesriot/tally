@@ -5,12 +5,13 @@
 ## Запуск
 
 ```sh
-cargo run -p tally-ui                                    # Skia (по умолчанию)
+cargo run -p tally-ui                                    # Skia на видеокарте
 cargo run -p tally-ui --no-default-features --features femtovg
+cargo run -p tally-ui --features portable                # процессор, база рядом с программой
 cargo run -p tally-ui -- --db /путь/к/tally.db           # своя база
 ```
 
-База – та же, что у консоли `tally`, и ищется так же: `--db <ПУТЬ>` (или `--db=<ПУТЬ>`), иначе переменная `TALLY_DB` (пустая – как незаданная), иначе `tally.db` в папке данных пользователя (Windows – `%APPDATA%\Tally\data`, macOS – `~/Library/Application Support/Tally`, Linux – `~/.local/share/tally`). Поэтому окно и консоль можно держать открытыми одновременно: всё, что сделано в окне, видно в `tally list`, и наоборот (окно перечитывает базу после каждой своей команды и по F5).
+База – та же, что у консоли `tally`, и ищется так же: `--db <ПУТЬ>` (или `--db=<ПУТЬ>`), иначе переменная `TALLY_DB` (пустая – как незаданная), иначе `tally.db` в папке данных пользователя (Windows – `%APPDATA%\Tally\data`, macOS – `~/Library/Application Support/Tally`, Linux – `~/.local/share/tally`). Фича `portable` у окна и у `tally-cli` кладёт базу, `<база>.ipc` и `backups/<имя базы>` рядом с программой и рисует интерфейс процессором (`skia-software`). `TALLY_RENDERER=skia` включает видеокарту в любом из этих запусков. Окно и консоль можно держать открытыми одновременно: всё, что сделано в окне, видно в `tally list`, и наоборот (окно перечитывает базу после каждой своей команды и по F5).
 
 `TALLY_TODAY=ГГГГ-ММ-ДД` подменяет сегодняшний день – для примеров и снимков экрана. Без неё день берётся из часов системы при каждой команде, так что после полуночи списки пересчитываются без перезапуска (при следующем действии или F5). Неверная дата в `TALLY_TODAY` – ошибка при запуске, а не молчаливые системные часы.
 
@@ -40,7 +41,7 @@ TALLY_TODAY=2026-11-20 target/debug/tally-ui --db /tmp/demo.db
 - `src/desktop.rs`, `src/desktop/` – один оконный экземпляр на базу, трей, глобальная горячая клавиша, уведомления; запросы к экземпляру – `tally_client::desktop`.
 - `ui/theme.slint` – тема: все цвета, шрифты и отступы в одном месте. `ui/icons.slint` – контурные значки. `ui/types.slint` – строки панели и списка. `ui/app.slint` – окно; `editor.slint`, `organization.slint`, `repeat.slint`, `settings.slint`, `drag.slint`, `desktop.slint` – карточка, проекты и области, повтор, настройки, перетаскивание, трей и быстрый ввод.
 - Шрифт Inter v4.1 встроен (общая папка `assets/fonts` в корне, лицензия SIL OFL 1.1 – `assets/fonts/Inter-LICENSE.txt`).
-- Значок приложения – `assets/icon.png`; из него `scripts/make-icons.py` делает `icon-window.png` (окна, `Theme.app-icon`), `icon-tray.png` (трей) и `icon.ico` с размерами Windows 16, 20, 24, 32, 40, 48, 64, 96, 128 и 256 px (вшивается в exe скриптом `scripts/package-windows.ps1`). Все три файла лежат в репозитории.
+- Значок приложения – `assets/icon.png`; из него `scripts/make-icons.py` делает `icon-window.png` (окна, `Theme.app-icon`), `icon-tray.png` (трей) и `icon.ico` с размерами Windows 16, 20, 24, 32, 40, 48, 64, 96, 128 и 256 px (вшивается в exe скриптом `scripts/package-windows.ps1`). Все три файла лежат в репозитории. Для macOS `scripts/package-macos.sh` из того же `icon.png` делает `icon.icns` (Dock и Finder) и кладёт приложение в `dist/Tally.dmg`.
 - `src/taskbar.rs` – в Windows Slint ставит окну только маленький значок, а панель задач берёт большой. После каждого показа окна модуль выставляет оба: берёт из значка в exe кадр под масштаб экрана (16 и 32 px при 100 %, 20 и 40 при 125 % и так далее); в сборке без значка в exe (`cargo run`) – картинку `Theme.app-icon`.
 - В Windows `main.rs` собирается с подсистемой `windows`: при двойном щелчке консоль не открывается.
 

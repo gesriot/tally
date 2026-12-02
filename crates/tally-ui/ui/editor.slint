@@ -32,6 +32,8 @@ export component TaskEditor inherits Rectangle {
     in property <int> focus-serial;
 
     callback shortcut(KeyEvent) -> bool;
+    // Ctrl+V, на macOS Cmd+V. Решение – в `keys::is_paste`.
+    callback paste-shortcut(string, bool, bool, bool, bool) -> bool;
     callback finish(bool);
     callback reopen();
     callback add-tag();
@@ -64,6 +66,10 @@ export component TaskEditor inherits Rectangle {
         }
     }
 
+    function paste-pressed(event: KeyEvent) -> bool {
+        root.paste-shortcut(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt, event.modifiers.meta)
+    }
+
     function field-key(event: KeyEvent) -> EventResult {
         if (event.modifiers.control || event.text == Key.Escape || event.text == Key.F5) && root.shortcut(event) {
             return accept;
@@ -91,14 +97,20 @@ export component TaskEditor inherits Rectangle {
             text <=> root.title-text;
             placeholder-text: labels.title;
             accessible-label: labels.title;
-            key-pressed(event) => { root.field-key(event) }
+            key-pressed(event) => {
+                if root.paste-pressed(event) { self.paste(); return accept; }
+                root.field-key(event)
+            }
             enabled: !busy;
         }
         TextEdit {
             text <=> root.notes-text;
             placeholder-text: labels.notes;
             accessible-label: labels.notes;
-            key-pressed(event) => { root.field-key(event) }
+            key-pressed(event) => {
+                if root.paste-pressed(event) { self.paste(); return accept; }
+                root.field-key(event)
+            }
             wrap: word-wrap;
             height: Theme.editor-notes-height;
             enabled: !busy;
@@ -120,7 +132,10 @@ export component TaskEditor inherits Rectangle {
             LineEdit {
                 text: item.title;
                 accessible-label: labels.check-item;
-                key-pressed(event) => { root.field-key(event) }
+                key-pressed(event) => {
+                    if root.paste-pressed(event) { self.paste(); return accept; }
+                    root.field-key(event)
+                }
                 enabled: !busy;
                 edited(value) => { root.check-title(index, value); }
             }
@@ -137,7 +152,10 @@ export component TaskEditor inherits Rectangle {
                 text <=> root.check-input;
                 placeholder-text: labels.new-check;
                 accessible-label: labels.new-check;
-                key-pressed(event) => { root.field-key(event) }
+                key-pressed(event) => {
+                    if root.paste-pressed(event) { self.paste(); return accept; }
+                    root.field-key(event)
+                }
                 enabled: !busy;
                 accepted => { root.add-check(); }
             }
@@ -176,7 +194,10 @@ export component TaskEditor inherits Rectangle {
                 text <=> root.tag-input;
                 placeholder-text: labels.new-tag;
                 accessible-label: labels.new-tag;
-                key-pressed(event) => { root.field-key(event) }
+                key-pressed(event) => {
+                    if root.paste-pressed(event) { self.paste(); return accept; }
+                    root.field-key(event)
+                }
                 enabled: !busy;
                 accepted => { root.add-tag(); }
             }
@@ -215,7 +236,10 @@ export component TaskEditor inherits Rectangle {
                 enabled: !root.busy;
                 placeholder-text: "ДД.ММ.ГГГГ ЧЧ:ММ";
                 accessible-label: "Дата и время напоминания";
-                key-pressed(event) => { return root.field-key(event); }
+                key-pressed(event) => {
+                    if root.paste-pressed(event) { self.paste(); return accept; }
+                    return root.field-key(event);
+                }
             }
         }
         if root.repeat-editable: HorizontalLayout {
@@ -348,6 +372,10 @@ export component TaskEditor inherits Rectangle {
                         placeholder-text: labels.date-hint;
                         accessible-label: labels.date-input;
                         accepted(value) => { root.apply-date(value); }
+                        key-pressed(event) => {
+                            if root.paste-pressed(event) { self.paste(); return accept; }
+                            reject
+                        }
                     }
                     HorizontalLayout {
                         spacing: Theme.gap-small;

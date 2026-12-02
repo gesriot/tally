@@ -25,6 +25,8 @@ cargo run -p tally-cli -- list           # «Сегодня»
 
 `tally-ui.exe` для Windows со значком (в `dist/windows`; нужен Windows SDK с `rc.exe`): `scripts/package-windows.ps1`. В Windows окно открывается без консоли, поэтому сообщения об ошибках запуска (например, неверный `--db`) в терминале не видны – для диагностики есть консольная программа `tally`.
 
+Приложение для macOS (`dist/Tally.app` и `dist/Tally.dmg`): `scripts/package-macos.sh`. Значок Dock и Finder скрипт собирает из `assets/icon.png` в `icon.icns`.
+
 В Linux для сборки нужны `libfontconfig1-dev`, `libfreetype6-dev`, `libxkbcommon-dev`, `libwayland-dev`, `libx11-dev`, `libxcursor-dev` и `libgl1-mesa-dev`.
 
 Демо-база с примерами (из корня репозитория):
@@ -35,7 +37,15 @@ scripts/seed-demo.sh /tmp/demo.db
 TALLY_TODAY=2026-11-20 target/debug/tally-ui --db /tmp/demo.db
 ```
 
-По умолчанию база – `tally.db` в папке данных пользователя (Windows – `%APPDATA%\Tally\data`, macOS – `~/Library/Application Support/Tally`, Linux – `~/.local/share/tally`); `--db <ПУТЬ>` и переменная `TALLY_DB` задают свою.
+По умолчанию база – `tally.db` в папке данных пользователя (Windows – `%APPDATA%\Tally\data`, macOS – `~/Library/Application Support/Tally`, Linux – `~/.local/share/tally`); `--db <ПУТЬ>` и переменная `TALLY_DB` задают свою. Окно рисует Skia на видеокарте.
+
+Портативная сборка для чужих компьютеров – та же программа с фичей `portable`. База, каталог `<база>.ipc` и копии `backups/<имя базы>` лежат рядом с программой, окно рисуется процессором (`skia-software`). `TALLY_RENDERER=skia` включает видеокарту. Фичу нужно включать и у окна, и у консоли, иначе они откроют разные базы:
+
+```sh
+cargo build --release -p tally-ui -p tally-cli --features portable
+```
+
+На Windows то же делает `scripts/package-windows.ps1 -Portable` (в `dist/windows` попадают `tally-ui.exe` и `tally.exe`). В `.app` для macOS фичу не включают: база оказалась бы внутри `Contents/MacOS`.
 
 ## Документация
 
@@ -52,7 +62,7 @@ crates/        крейты workspace (tally-core, tally-rank, tally-when, tally
                tally-app, tally-client, tally-cli, tally-ui)
 assets/        шрифт Inter (SIL OFL 1.1), значок приложения
 docs/          руководство, архитектура
-scripts/       демо-база, значки, сборка exe для Windows, проверка быстрого ввода
+scripts/       демо-база, значки, сборка exe для Windows и DMG для macOS, проверка быстрого ввода
 ```
 
 Подробнее о крейтах – в [архитектуре](docs/architecture.md).
@@ -65,7 +75,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-CI (`.github/workflows/ci.yml`) делает то же на Linux, Windows и macOS и проверяет сборку с рендерером femtovg. Тесты окна идут на тестовой платформе Slint без экрана.
+CI (`.github/workflows/ci.yml`) делает то же на Linux, Windows и macOS, проверяет сборку с рендерером femtovg и сборку с фичей `portable`. Тесты окна идут на тестовой платформе Slint без экрана.
 
 ## Лицензия
 

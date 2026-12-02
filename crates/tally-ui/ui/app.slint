@@ -479,6 +479,7 @@ export component AppWindow inherits Window {
     callback select(string);
     callback toggle(string);
     callback key(string, bool, bool, bool, bool) -> bool;
+    callback is-paste(string, bool, bool, bool, bool) -> bool;
     callback poll();
     callback organization-begin(OrganizationAction);
     callback organization-finish(OrganizationSubmit);
@@ -843,6 +844,7 @@ export component AppWindow inherits Window {
                                     focus-target: root.editor-focus;
                                     focus-serial: root.editor-focus-serial;
                                     shortcut(event) => { root.key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt, event.modifiers.meta) }
+                                    paste-shortcut(text, control, shift, alt, meta) => { root.is-paste(text, control, shift, alt, meta) }
                                     finish(save) => { root.edit-finish(save); }
                                     reopen => { root.edit-reopen(); }
                                     add-tag => { root.edit-add-tag(); }

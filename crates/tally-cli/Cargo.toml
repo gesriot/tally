@@ -12,6 +12,10 @@ publish.workspace = true
 name = "tally"
 path = "src/main.rs"
 
+[features]
+# Та же фича, что у `tally-ui`: база и служебные файлы рядом с программой.
+portable = ["tally-client/portable"]
+
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true

@@ -2,7 +2,7 @@ import { Button, LineEdit, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 
 export component QuickEntry inherits Window {
-    title: "Быстрый ввод – Tally";
+    title: "Быстрый ввод";
     icon: Theme.app-icon;
     default-font-family: Theme.font;
     preferred-width: 490px;
@@ -16,7 +16,13 @@ export component QuickEntry inherits Window {
     in property <bool> busy;
     callback submit();
     callback dismiss();
+    // Ctrl+V, на macOS Cmd+V. Решение – в `keys::is_paste`.
+    callback is-paste(string, bool, bool, bool, bool) -> bool;
     public function focus-entry() { entry.focus(); }
+
+    function paste-pressed(event: KeyEvent) -> bool {
+        root.is-paste(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt, event.modifiers.meta)
+    }
 
     VerticalLayout {
         padding: 20px;
@@ -41,6 +47,7 @@ export component QuickEntry inherits Window {
                     accepted => { root.submit(); }
                     key-pressed(event) => {
                         if event.text == Key.Escape { root.dismiss(); return accept; }
+                        if root.paste-pressed(event) { self.paste(); return accept; }
                         return reject;
                     }
                 }
@@ -54,6 +61,7 @@ export component QuickEntry inherits Window {
             enabled: !root.busy;
             key-pressed(event) => {
                 if event.text == Key.Escape { root.dismiss(); return accept; }
+                if root.paste-pressed(event) { self.paste(); return accept; }
                 if event.text == Key.Return && !event.modifiers.shift {
                     root.submit();
                     return accept;

@@ -8,6 +8,11 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# База, суточные копии и каталог обмена – рядом с программой, не в папке
+# пользователя. Включать вместе с той же фичей у `tally-cli` и `tally-ui`.
+portable = []
+
 [dependencies]
 anyhow.workspace = true
 directories.workspace = true

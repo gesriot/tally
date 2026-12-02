@@ -62,7 +62,7 @@ Tally – cargo workspace из небольших крейтов («кубико
 
 | Задача | Крейт |
 |---|---|
-| Интерфейс | `slint` 1.19, рендерер Skia по умолчанию, femtovg – запасная фича |
+| Интерфейс | `slint` 1.19, рендерер Skia на видеокарте; фича `portable` – Skia на процессоре; femtovg – запасная фича |
 | База | `rusqlite` (bundled SQLite, API резервного копирования) |
 | Идентификаторы | `uuid` |
 | Даты | `jiff`; в базе текст `YYYY-MM-DD` |
@@ -83,4 +83,4 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-Тех же проверок ждёт CI (`.github/workflows/ci.yml`): Linux, Windows и macOS, плюс сборка с рендерером femtovg. В Linux для сборки нужны `libfontconfig1-dev`, `libfreetype6-dev` и обычные библиотеки X11/Wayland (список – в workflow).
+Тех же проверок ждёт CI (`.github/workflows/ci.yml`): Linux, Windows и macOS, плюс сборка с рендерером femtovg и с фичей `portable`. В Linux для сборки нужны `libfontconfig1-dev`, `libfreetype6-dev` и обычные библиотеки X11/Wayland (список – в workflow).

@@ -6,11 +6,16 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use jiff::civil::Date;
 
+// Обычная сборка вызывает `directories`. Portable-сборка его не вызывает,
+// но зависимость общая: иначе обычной сборке нужна была бы ещё одна фича.
+#[cfg(feature = "portable")]
+use directories as _;
+
 /// Переменная с путём к базе.
 pub const DB_VAR: &str = "TALLY_DB";
 /// Переменная с сегодняшним днём `YYYY-MM-DD` – для тестов и примеров.
 pub const TODAY_VAR: &str = "TALLY_TODAY";
-/// Имя файла базы в папке данных.
+/// Имя файла базы по умолчанию.
 pub const DB_FILE: &str = "tally.db";
 
 /// Отклонить пустой или пробельный аргумент `--db`, сохранив остальные
@@ -22,10 +27,12 @@ pub fn check_db_flag(path: &OsStr) -> Result<()> {
     Ok(())
 }
 
-/// Путь к базе: `--db`, иначе `TALLY_DB`, иначе `tally.db` в папке данных
-/// пользователя: Windows – `%APPDATA%\Tally\data`, macOS –
-/// `~/Library/Application Support/Tally`, Linux – `$XDG_DATA_HOME/tally`
-/// (`~/.local/share/tally`).
+/// Путь к базе: `--db`, иначе `TALLY_DB`, иначе `tally.db`.
+///
+/// Обычная сборка кладёт файл в папку данных пользователя: Windows –
+/// `%APPDATA%\Tally\data`, macOS – `~/Library/Application Support/Tally`,
+/// Linux – `$XDG_DATA_HOME/tally` (`~/.local/share/tally`). Сборка с фичей
+/// `portable` кладёт его в папку исполняемого файла.
 ///
 /// Путь – как его дала система (`OsStr`): на Unix в нём бывают байты вне
 /// UTF-8, и такой путь используется как есть. Пустая переменная – как
@@ -37,6 +44,27 @@ pub fn db_path(flag: Option<&Path>, var: Option<&OsStr>) -> Result<PathBuf> {
     if let Some(path) = var.filter(|v| !v.is_empty()) {
         return Ok(PathBuf::from(path));
     }
+    default_db_path()
+}
+
+/// Папка исполняемого файла. Portable-сборка держит рядом с ней базу.
+#[cfg(feature = "portable")]
+pub(crate) fn program_dir() -> Result<PathBuf> {
+    let exe = std::env::current_exe()
+        .context("не удалось найти папку программы; укажите базу через --db")?;
+    let dir = exe
+        .parent()
+        .context("не удалось найти папку программы; укажите базу через --db")?;
+    Ok(dir.to_owned())
+}
+
+#[cfg(feature = "portable")]
+fn default_db_path() -> Result<PathBuf> {
+    Ok(program_dir()?.join(DB_FILE))
+}
+
+#[cfg(not(feature = "portable"))]
+fn default_db_path() -> Result<PathBuf> {
     let dirs = directories::ProjectDirs::from("", "", "Tally")
         .context("не удалось найти папку данных пользователя; укажите базу через --db")?;
     Ok(dirs.data_dir().join(DB_FILE))
@@ -86,10 +114,23 @@ mod tests {
         assert_eq!(empty, db_path(None, None).ok());
     }
 
+    #[cfg(not(feature = "portable"))]
     #[test]
     fn default_path_is_in_user_data_dir() {
         let path = db_path(None, None).ok().unwrap_or_default();
         assert!(path.ends_with(DB_FILE), "{}", path.display());
+        assert!(path.is_absolute(), "{}", path.display());
+    }
+
+    #[cfg(feature = "portable")]
+    #[test]
+    fn default_path_is_next_to_the_program() {
+        let path = db_path(None, None).ok().unwrap_or_default();
+        let exe = std::env::current_exe().ok().unwrap_or_default();
+        assert_eq!(
+            Some(path.as_path()),
+            exe.parent().map(|dir| dir.join(DB_FILE)).as_deref()
+        );
         assert!(path.is_absolute(), "{}", path.display());
     }
 

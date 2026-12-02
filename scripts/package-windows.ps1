@@ -18,6 +18,11 @@ file without BOM as ANSI and chokes on non-ASCII text.
 .PARAMETER SkipBuild
 Skip the Cargo build and only copy an already built executable.
 
+.PARAMETER Portable
+Build with the portable feature: the database, backups and IPC directory sit
+next to the executables, and the window renders on the CPU. Also copies
+tally.exe, built with the same feature.
+
 .PARAMETER Target
 Optional Rust target triple, for example x86_64-pc-windows-msvc.
 
@@ -26,11 +31,15 @@ Output folder (default: dist/windows).
 
 .EXAMPLE
 scripts/package-windows.ps1
+
+.EXAMPLE
+scripts/package-windows.ps1 -Portable
 #>
 
 [CmdletBinding()]
 param(
     [switch]$SkipBuild,
+    [switch]$Portable,
     [string]$Target,
     [string]$DistDir
 )
@@ -145,8 +154,19 @@ if (-not $SkipBuild) {
     if ($Target) {
         $cargoArgs += @("--target", $Target)
     }
+    if ($Portable) {
+        $cargoArgs += @("--features", "portable")
+    }
     $cargoArgs += @("--", "-C", "link-arg=$resourceRes")
     Invoke-Checked -FilePath "cargo" -Arguments $cargoArgs -WorkingDirectory $rootPath
+
+    if ($Portable) {
+        $cliArgs = @("build", "--release", "-p", "tally-cli", "--bin", "tally", "--features", "portable")
+        if ($Target) {
+            $cliArgs += @("--target", $Target)
+        }
+        Invoke-Checked -FilePath "cargo" -Arguments $cliArgs -WorkingDirectory $rootPath
+    }
 }
 
 $releaseDir = if ($Target) { Join-Path $cargoTarget "$Target\release" } else { Join-Path $cargoTarget "release" }
@@ -159,5 +179,14 @@ if (-not (Test-Path -LiteralPath $builtExe)) {
 New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
 $outExe = Join-Path $DistDir "tally-ui.exe"
 Copy-Item -LiteralPath $builtExe -Destination $outExe -Force
-
 Write-Host "Done: $outExe"
+
+if ($Portable) {
+    $builtCli = Join-Path $releaseDir "tally.exe"
+    if (-not (Test-Path -LiteralPath $builtCli)) {
+        throw "Built executable not found: $builtCli"
+    }
+    $outCli = Join-Path $DistDir "tally.exe"
+    Copy-Item -LiteralPath $builtCli -Destination $outCli -Force
+    Write-Host "Done: $outCli"
+}

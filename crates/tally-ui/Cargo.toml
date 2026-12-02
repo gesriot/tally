@@ -22,6 +22,9 @@ default = ["skia"]
 # Рендерер: Skia по умолчанию, femtovg – `--no-default-features --features femtovg`.
 skia = ["slint/renderer-skia"]
 femtovg = ["slint/renderer-femtovg"]
+# Чужая сборка: база рядом с программой, окно рисуется процессором.
+# Собирать вместе с `tally-cli --features portable`.
+portable = ["tally-client/portable"]
 
 [dependencies]
 anyhow.workspace = true

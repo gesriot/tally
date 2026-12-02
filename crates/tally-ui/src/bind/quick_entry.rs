@@ -5,6 +5,7 @@ use tally_app::{Command, NewTask};
 
 use super::{Bound, Inner};
 use crate::backend::{Purpose, Reply, Request};
+use crate::keys::{self, Press};
 use crate::{strings, ui};
 
 impl Bound {
@@ -22,6 +23,16 @@ impl Bound {
                 }
             });
         }
+
+        entry.on_is_paste(|text, control, shift, alt, meta| {
+            keys::is_paste(Press {
+                text: &text,
+                control,
+                shift,
+                alt,
+                meta,
+            })
+        });
 
         let weak = Rc::downgrade(&self.inner);
         let handle = entry.as_weak();

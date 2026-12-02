@@ -42,3 +42,6 @@ jobs:
       - run: cargo test --workspace
       # Skia – рендерер по умолчанию; femtovg – запасной, проверяем, что он тоже собирается.
       - run: cargo clippy --workspace --all-targets --no-default-features --features femtovg -- -D warnings
+      # portable: база рядом с программой, окно рисуется процессором.
+      - run: cargo clippy -p tally-client -p tally-cli -p tally-ui --all-targets --features portable -- -D warnings
+      - run: cargo test -p tally-client --features portable

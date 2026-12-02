@@ -35,6 +35,16 @@ pub(crate) fn is(text: &str, key: Key) -> bool {
     SharedString::from(key).as_str() == text
 }
 
+/// Ctrl+V – вставить (на macOS Cmd+V: Slint отдаёт Command как `control`).
+/// Буква – по раскладке: русская «м» стоит на клавише V. `\u{0016}` –
+/// управляющий символ Ctrl+V, его присылают некоторые системы.
+pub fn is_paste(p: Press<'_>) -> bool {
+    if !p.control || p.shift || p.alt || p.meta {
+        return false;
+    }
+    matches!(p.text, "v" | "V" | "м" | "М" | "\u{0016}")
+}
+
 /// Ctrl+Z – отменить, Ctrl+Shift+Z – повторить (на macOS – Cmd), F5 –
 /// перечитать базу. Буква – по раскладке: в русской Ctrl+Z приходит как
 /// «я» (Slint передаёт символ клавиши без учёта Ctrl).
@@ -152,6 +162,24 @@ mod tests {
             ..press("z", false, false)
         };
         assert_eq!(action(meta), None);
+    }
+
+    #[test]
+    fn paste_is_ctrl_or_command_v() {
+        assert!(is_paste(press("v", true, false)));
+        assert!(is_paste(press("V", true, false)));
+        assert!(is_paste(press("м", true, false)));
+        assert!(is_paste(press("М", true, false)));
+        assert!(is_paste(press("\u{0016}", true, false)));
+        assert!(!is_paste(press("v", false, false)));
+        assert!(!is_paste(press("v", true, true)));
+        assert!(!is_paste(press("c", true, false)));
+        // На macOS настоящий Control – это `meta`, а не сочетание вставки.
+        let control_key = Press {
+            meta: true,
+            ..press("v", false, false)
+        };
+        assert!(!is_paste(control_key));
     }
 
     #[test]

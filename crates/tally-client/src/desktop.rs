@@ -55,6 +55,12 @@ impl ShowRequest {
 #[derive(Clone)]
 pub struct Desktop {
     directory: PathBuf,
+    /// Нужны только portable-сборке: копии и каталог обмена считаются от базы,
+    /// а не от папки пользователя. В обычной сборке ключ – имя `directory`.
+    #[cfg(feature = "portable")]
+    database: PathBuf,
+    #[cfg(feature = "portable")]
+    key: String,
 }
 
 enum Route {
@@ -64,42 +70,68 @@ enum Route {
 }
 
 impl Desktop {
+    /// Папка суточных копий этой базы.
+    ///
+    /// Обычная сборка: `backups/<ключ пути>` в папке данных Tally.
+    /// `portable`: `backups/<имя файла>` рядом с базой. `TALLY_BACKUP_DIR`
+    /// в обеих сборках задаёт общий корень, подпапка – ключ пути.
     pub fn backup_directory(&self) -> Result<PathBuf> {
-        let key = self
-            .directory
+        if let Some(root) = std::env::var_os("TALLY_BACKUP_DIR").filter(|s| !s.is_empty()) {
+            return Ok(PathBuf::from(root).join(self.backup_key()?));
+        }
+        self.default_backup_directory()
+    }
+
+    #[cfg(feature = "portable")]
+    fn default_backup_directory(&self) -> Result<PathBuf> {
+        let folder = self.database.parent().context("путь к базе без папки")?;
+        let name = self
+            .database
+            .file_stem()
+            .context("путь к базе без имени файла")?;
+        Ok(folder.join("backups").join(name))
+    }
+
+    #[cfg(not(feature = "portable"))]
+    fn default_backup_directory(&self) -> Result<PathBuf> {
+        let dirs = directories::ProjectDirs::from("", "", "Tally")
+            .context("не удалось найти папку данных Tally")?;
+        Ok(dirs.data_dir().join("backups").join(self.backup_key()?))
+    }
+
+    #[cfg(feature = "portable")]
+    fn backup_key(&self) -> Result<&str> {
+        Ok(self.key.as_str())
+    }
+
+    #[cfg(not(feature = "portable"))]
+    fn backup_key(&self) -> Result<&std::ffi::OsStr> {
+        self.directory
             .file_name()
-            .context("некорректный ключ базы Tally")?;
-        let root =
-            if let Some(root) = std::env::var_os("TALLY_BACKUP_DIR").filter(|s| !s.is_empty()) {
-                PathBuf::from(root)
-            } else {
-                let dirs = directories::ProjectDirs::from("", "", "Tally")
-                    .context("не удалось найти папку данных Tally")?;
-                dirs.data_dir().join("backups")
-            };
-        Ok(root.join(key))
+            .context("некорректный ключ базы Tally")
     }
 
     pub fn for_db(path: &Path) -> Result<Self> {
-        let root = if let Some(root) = std::env::var_os("TALLY_IPC_DIR").filter(|s| !s.is_empty()) {
-            PathBuf::from(root)
-        } else {
-            let dirs = directories::ProjectDirs::from("", "", "Tally")
-                .context("не удалось найти каталог приложения Tally")?;
-            dirs.runtime_dir()
-                .unwrap_or_else(|| dirs.cache_dir())
-                .join("desktop")
-        };
-        Self::in_directory(path, &root)
+        let database = database_path(path)?;
+        let key = key_of(&database)?;
+        let directory =
+            if let Some(root) = std::env::var_os("TALLY_IPC_DIR").filter(|s| !s.is_empty()) {
+                PathBuf::from(root).join(&key)
+            } else {
+                ipc_directory(&database, &key)?
+            };
+        Self::open(directory, database, key)
     }
 
+    /// Каталог обмена в заданном корне – для тестов.
+    #[cfg(test)]
     fn in_directory(path: &Path, root: &Path) -> Result<Self> {
-        let path = database_path(path)?;
-        let mut key = String::with_capacity(64);
-        for byte in Sha256::digest(path.as_os_str().as_encoded_bytes()) {
-            write!(key, "{byte:02x}")?;
-        }
-        let directory = root.join(key);
+        let database = database_path(path)?;
+        let key = key_of(&database)?;
+        Self::open(root.join(&key), database, key)
+    }
+
+    fn open(directory: PathBuf, database: PathBuf, key: String) -> Result<Self> {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
         #[cfg(unix)]
@@ -113,7 +145,15 @@ impl Desktop {
                 directory.display()
             )
         })?;
-        Ok(Self { directory })
+        #[cfg(not(feature = "portable"))]
+        let _portable_only = (database, key);
+        Ok(Self {
+            directory,
+            #[cfg(feature = "portable")]
+            database,
+            #[cfg(feature = "portable")]
+            key,
+        })
     }
 
     /// Блокировка остаётся у первого процесса. Следующие передают ему запрос.
@@ -285,6 +325,39 @@ impl Desktop {
     }
 }
 
+/// Каталог обмена рядом с базой: `<база>.ipc`.
+#[cfg(feature = "portable")]
+fn ipc_directory(database: &Path, _key: &str) -> Result<PathBuf> {
+    let mut name = database
+        .file_name()
+        .context("путь к базе без имени файла")?
+        .to_os_string();
+    name.push(".ipc");
+    Ok(database.with_file_name(name))
+}
+
+/// Каталог обмена в папке runtime (или cache) пользователя.
+#[cfg(not(feature = "portable"))]
+fn ipc_directory(_database: &Path, key: &str) -> Result<PathBuf> {
+    let dirs = directories::ProjectDirs::from("", "", "Tally")
+        .context("не удалось найти каталог приложения Tally")?;
+    Ok(dirs
+        .runtime_dir()
+        .unwrap_or_else(|| dirs.cache_dir())
+        .join("desktop")
+        .join(key))
+}
+
+/// Ключ базы – SHA-256 её полного пути. Имя подпапки в общем корне
+/// `TALLY_IPC_DIR` или `TALLY_BACKUP_DIR`.
+fn key_of(database: &Path) -> Result<String> {
+    let mut key = String::with_capacity(64);
+    for byte in Sha256::digest(database.as_os_str().as_encoded_bytes()) {
+        write!(key, "{byte:02x}")?;
+    }
+    Ok(key)
+}
+
 fn database_path(path: &Path) -> Result<PathBuf> {
     let mut path = std::path::absolute(path)?;
     env::ensure_parent(&path)?;
@@ -402,6 +475,22 @@ mod tests {
 
     fn serial() -> MutexGuard<'static, ()> {
         SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[cfg(feature = "portable")]
+    #[test]
+    fn portable_files_stay_next_to_the_database() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("tally.db");
+        let desktop = Desktop::for_db(&path)?;
+        // macOS: /var -> /private/var, база канонизируется.
+        let root = dir.path().canonicalize()?;
+        assert!(root.join("tally.db.ipc").is_dir());
+        assert_eq!(
+            desktop.backup_directory()?,
+            root.join("backups").join("tally")
+        );
+        Ok(())
     }
 
     #[test]

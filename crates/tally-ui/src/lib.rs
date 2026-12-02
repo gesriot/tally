@@ -27,10 +27,26 @@ pub mod ui {
 #[cfg(not(any(feature = "femtovg", feature = "skia")))]
 compile_error!("включите фичу `skia` или `femtovg`");
 
-/// Рендерер выбирается фичей сборки; Skia – по умолчанию и важнее, если
-/// включены обе.
-pub const RENDERER: &str = if cfg!(feature = "skia") {
+/// Рендерер по умолчанию. Обычная сборка – Skia на видеокарте. Фича
+/// `portable` вместе со Skia – `skia-software`, без D3D12, Vulkan и OpenGL.
+/// Сборка только с femtovg рисует через OpenGL и с `portable`, и без неё.
+pub const DEFAULT_RENDERER: &str = if cfg!(all(feature = "portable", feature = "skia")) {
+    "skia-software"
+} else if cfg!(feature = "skia") {
     "skia"
 } else {
     "femtovg"
 };
+
+/// Переменная, которая подменяет рендерер этого запуска, например `skia`.
+/// Пустая – как незаданная.
+pub const RENDERER_VAR: &str = "TALLY_RENDERER";
+
+/// Рендерер этого запуска: [`RENDERER_VAR`], иначе [`DEFAULT_RENDERER`].
+pub fn renderer() -> String {
+    std::env::var(RENDERER_VAR)
+        .ok()
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| DEFAULT_RENDERER.to_owned())
+}

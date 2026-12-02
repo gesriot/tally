@@ -155,6 +155,15 @@ impl Bound {
             }
         });
         let weak = Rc::downgrade(&inner);
+        window.on_is_paste(|text, control, shift, alt, meta| {
+            crate::keys::is_paste(Press {
+                text: &text,
+                control,
+                shift,
+                alt,
+                meta,
+            })
+        });
         window.on_key(move |text, control, shift, alt, meta| {
             let Some(inner) = weak.upgrade() else {
                 return false;
