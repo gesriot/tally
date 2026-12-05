@@ -89,6 +89,9 @@ impl App<'_> {
                 format!("Создан раздел «{title}» в проекте «{project}»\n")
             }
             Effect::ProjectRenamed { title } => format!("Переименован проект «{title}»\n"),
+            Effect::ProjectMoved { title, area } => {
+                format!("Проект «{title}» в области «{area}»\n")
+            }
             Effect::AreaRenamed { title } => format!("Переименована область «{title}»\n"),
             Effect::ProjectClosed { title, cancel } => {
                 let action = if *cancel {

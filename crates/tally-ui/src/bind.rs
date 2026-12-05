@@ -358,11 +358,16 @@ impl Inner {
         };
         let selection = me.controller.selection();
         let switched_page = me.drag_layout.update(selection, &page.rows, &sidebar);
-        let side: Vec<ui::SideItem> = sidebar.iter().map(side_item).collect();
-        me.trash_targets = page.rows.iter().map(|row| row.trash_record).collect();
         let drag_allowed = !me.search.active
             && me.controller.tag_filter().is_none()
             && !matches!(selection, crate::view::Selection::Tag(_));
+        let mut side: Vec<ui::SideItem> = sidebar.iter().map(side_item).collect();
+        if !drag_allowed {
+            for row in &mut side {
+                row.draggable = false;
+            }
+        }
+        me.trash_targets = page.rows.iter().map(|row| row.trash_record).collect();
         let mut rows: Vec<ui::RowItem> = page.rows.iter().map(row_item).collect();
         if !drag_allowed {
             for row in &mut rows {
@@ -488,6 +493,7 @@ fn side_item(r: &SideRow) -> ui::SideItem {
         selected: r.selected,
         icon: icon(r.icon),
         progress: r.progress,
+        draggable: r.kind == SideKind::Project,
     }
 }
 

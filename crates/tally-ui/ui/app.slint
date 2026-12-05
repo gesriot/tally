@@ -24,9 +24,15 @@ export { Theme, SideKind, Icon, RowKind, Mark, SideItem, RowItem, EditorLabels, 
 component SideRow inherits Rectangle {
     in property <SideItem> item;
     in property <bool> drop-hover;
+    in property <bool> drag-source;
     in property <bool> enabled: true;
     callback clicked();
+    callback drag-begin() -> bool;
+    callback drag-move(length, length);
+    callback drag-release(length, length, bool);
     height: item.kind == SideKind.gap ? Theme.side-gap-height : Theme.side-row-height;
+    opacity: root.drag-source ? 0.35 : 1;
+    animate opacity { duration: Theme.drag-fade; easing: ease-out; }
     border-radius: Theme.radius;
     background: root.drop-hover ? Theme.editor-selection : item.selected ? Theme.sidebar-selected
         : (touch.has-hover && item.kind != SideKind.gap) ? Theme.sidebar-hover : transparent;
@@ -42,7 +48,37 @@ component SideRow inherits Rectangle {
 
     touch := TouchArea {
         enabled: root.enabled && item.kind != SideKind.gap;
-        clicked => { root.clicked(); }
+        mouse-cursor: root.drag-source ? MouseCursor.grabbing : self.enabled ? MouseCursor.pointer : MouseCursor.default;
+        property <bool> moved-drag;
+
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.cancel {
+                if self.moved-drag { root.drag-release(0px, 0px, false); }
+                self.moved-drag = false;
+                return;
+            }
+            if event.button != PointerEventButton.left { return; }
+            if event.kind == PointerEventKind.down { self.moved-drag = false; }
+            if event.kind == PointerEventKind.up && self.moved-drag {
+                self.moved-drag = false;
+                root.drag-release(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, true);
+            }
+        }
+        moved => {
+            if !self.pressed || !root.item.draggable { return; }
+            if !self.moved-drag
+                && (abs(self.mouse-x - self.pressed-x) > Theme.drag-threshold
+                    || abs(self.mouse-y - self.pressed-y) > Theme.drag-threshold) {
+                self.moved-drag = root.drag-begin();
+            }
+            if self.moved-drag {
+                root.drag-move(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+        clicked => {
+            if self.moved-drag { return; }
+            root.clicked();
+        }
     }
 
     if item.kind != SideKind.gap: HorizontalLayout {
@@ -485,6 +521,7 @@ export component AppWindow inherits Window {
     callback organization-finish(OrganizationSubmit);
     callback viewport-changed();
     callback drag-begin(int) -> bool;
+    callback drag-begin-side(int) -> bool;
     callback drag-hover(DropSurface, length);
     callback drag-end(DropSurface, length);
     callback choose-task(string);
@@ -621,9 +658,13 @@ export component AppWindow inherits Window {
                             width: side-list.visible-width;
                             item: entry.item;
                             enabled: !root.organization-active;
+                            drag-source: root.drag-active && entry.item.key == root.drag-key;
                             drop-hover: root.drag-active && root.drag-surface == DropSurface.sidebar
                                 && root.drag-highlight != "" && entry.item.key == root.drag-highlight;
                             clicked => { root.select(entry.item.key); }
+                            drag-begin => { root.drag-begin-side(entry.index) }
+                            drag-move(x, y) => { root.move-drag(x, y); }
+                            drag-release(x, y, commit) => { root.release-drag(x, y, commit); }
                         }
                     }
                     Rectangle {

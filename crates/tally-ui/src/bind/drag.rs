@@ -6,7 +6,7 @@ use std::rc::Rc;
 use jiff::Timestamp;
 use slint::{ComponentHandle, Model, SharedString};
 use tally_app::{Command, DropAnchor, DropPosition, DropTask, TaskLane};
-use tally_core::TaskId;
+use tally_core::{AreaId, ProjectId, TaskId};
 
 use super::Inner;
 use crate::backend::{Purpose, Request};
@@ -14,11 +14,35 @@ use crate::ui::{self, DropSurface};
 use crate::view::{Row, RowKind, Selection, SideKind, SideRow};
 
 #[derive(Clone, Copy)]
-pub(super) struct Source {
-    pub(super) index: usize,
-    task: TaskId,
-    version: Timestamp,
-    lane: Option<TaskLane>,
+pub(super) enum Source {
+    Task {
+        index: usize,
+        task: TaskId,
+        version: Timestamp,
+        lane: Option<TaskLane>,
+    },
+    Project {
+        index: usize,
+        project: ProjectId,
+        version: Timestamp,
+        area: Option<AreaId>,
+    },
+}
+
+impl Source {
+    pub(super) fn list_pin(self) -> Option<usize> {
+        match self {
+            Self::Task { index, .. } => Some(index),
+            Self::Project { .. } => None,
+        }
+    }
+
+    pub(super) fn side_pin(self) -> Option<usize> {
+        match self {
+            Self::Project { index, .. } => Some(index),
+            Self::Task { .. } => None,
+        }
+    }
 }
 
 pub(super) struct DragLayout {
@@ -38,6 +62,11 @@ struct Target {
     lane: TaskLane,
     position: DropPosition,
     line: f32,
+    highlight: String,
+}
+
+struct AreaTarget {
+    area: AreaId,
     highlight: String,
 }
 
@@ -136,12 +165,56 @@ impl DragLayout {
     fn source(&self, index: usize) -> Option<Source> {
         let row = self.rows.get(index)?;
         let (task, version) = row.drag_task?;
-        Some(Source {
+        Some(Source::Task {
             index,
             task,
             version,
             lane: row.drop_lane,
         })
+    }
+
+    /// Область под указателем в боковой панели. Проект без области её не даёт:
+    /// отпускание на нём проект никуда не переносит.
+    fn project_target(
+        &self,
+        surface: DropSurface,
+        y: f32,
+        current: Option<AreaId>,
+        source: ProjectId,
+    ) -> Option<AreaTarget> {
+        if surface != DropSurface::Sidebar || !y.is_finite() || y < 0.0 {
+            return None;
+        }
+        let index = self.side_ends.partition_point(|&bottom| bottom <= y);
+        let row = self.sidebar.get(index)?;
+        let area = match Selection::parse(&row.key)? {
+            Selection::Area(id) => id,
+            Selection::Project(id) if id != source => self.area_above(index)?,
+            _ => return None,
+        };
+        if Some(area) == current {
+            return None;
+        }
+        Some(AreaTarget {
+            area,
+            highlight: row.key.clone(),
+        })
+    }
+
+    fn area_above(&self, index: usize) -> Option<AreaId> {
+        for row in self.sidebar[..index].iter().rev() {
+            match row.kind {
+                SideKind::Area => {
+                    let Selection::Area(id) = Selection::parse(&row.key)? else {
+                        return None;
+                    };
+                    return Some(id);
+                }
+                SideKind::Gap => return None,
+                _ => {}
+            }
+        }
+        None
     }
 
     fn target(&self, surface: DropSurface, y: f32) -> Option<Target> {
@@ -269,6 +342,17 @@ pub(super) fn connect(window: &ui::AppWindow, inner: &Rc<RefCell<Inner>>) {
             Inner::submit(&inner, request);
         }
     });
+
+    let weak = Rc::downgrade(inner);
+    window.on_drag_begin_side(move |index| {
+        let Some(inner) = weak.upgrade() else {
+            return false;
+        };
+        let Ok(index) = usize::try_from(index) else {
+            return false;
+        };
+        inner.borrow_mut().begin_side_drag(index)
+    });
 }
 
 impl Inner {
@@ -301,33 +385,112 @@ impl Inner {
         true
     }
 
+    fn begin_side_drag(&mut self, index: usize) -> bool {
+        if self.editor.is_some()
+            || self.organization.is_some()
+            || self.drag_source.is_some()
+            || self.search.active
+            || self.controller.tag_filter().is_some()
+        {
+            return false;
+        }
+        let Some(row) = self.sidebar.row_data(index) else {
+            return false;
+        };
+        if !row.draggable {
+            return false;
+        }
+        let Some(Selection::Project(project)) = Selection::parse(row.key.as_str()) else {
+            return false;
+        };
+        let Some(found) = self
+            .controller
+            .snapshot()
+            .and_then(|snapshot| snapshot.projects.iter().find(|item| item.id == project))
+        else {
+            return false;
+        };
+        let Some(window) = self.window.upgrade() else {
+            return false;
+        };
+        self.drag_source = Some(Source::Project {
+            index,
+            project,
+            version: found.sync.updated_at,
+            area: found.area,
+        });
+        window.set_drag_key(row.key);
+        window.set_drag_title(row.title);
+        window.set_drag_line(-1.0);
+        window.set_drag_highlight(SharedString::new());
+        window.set_drag_active(true);
+        self.refresh_viewports(&window);
+        true
+    }
+
     fn show_drop_target(&self, surface: DropSurface, y: f32) {
         let (Some(window), Some(source)) = (self.window.upgrade(), self.drag_source) else {
             return;
         };
-        let target = self.drag_layout.target(surface, y).filter(|t| !matches!(
-            t.position,
-            DropPosition::Before(DropAnchor::Task(id)) | DropPosition::After(DropAnchor::Task(id))
-                if id == source.task
-        ));
-        window.set_drag_line(target.as_ref().map_or(-1.0, |t| t.line));
-        window.set_drag_highlight(target.map_or_else(SharedString::new, |t| t.highlight.into()));
+        match source {
+            Source::Task { task, .. } => {
+                let target = self.drag_layout.target(surface, y).filter(|t| {
+                    !matches!(
+                        t.position,
+                        DropPosition::Before(DropAnchor::Task(id))
+                            | DropPosition::After(DropAnchor::Task(id))
+                            if id == task
+                    )
+                });
+                window.set_drag_line(target.as_ref().map_or(-1.0, |t| t.line));
+                window.set_drag_highlight(
+                    target.map_or_else(SharedString::new, |t| t.highlight.into()),
+                );
+            }
+            Source::Project { project, area, .. } => {
+                let target = self.drag_layout.project_target(surface, y, area, project);
+                window.set_drag_line(-1.0);
+                window.set_drag_highlight(
+                    target.map_or_else(SharedString::new, |t| t.highlight.into()),
+                );
+            }
+        }
     }
 
     fn drop_task(&mut self, surface: DropSurface, y: f32) -> Option<Request> {
         let source = self.drag_source?;
         self.cancel_drag();
-        let target = self.drag_layout.target(surface, y)?;
-        Some(Request::Run(
-            Purpose::Drop,
-            Box::new(Command::DropTask(DropTask {
-                task: source.task,
-                expected_updated_at: source.version,
-                source: source.lane,
-                destination: target.lane,
-                position: target.position,
-            })),
-        ))
+        let command = match source {
+            Source::Task {
+                task,
+                version,
+                lane,
+                ..
+            } => {
+                let target = self.drag_layout.target(surface, y)?;
+                Command::DropTask(DropTask {
+                    task,
+                    expected_updated_at: version,
+                    source: lane,
+                    destination: target.lane,
+                    position: target.position,
+                })
+            }
+            Source::Project {
+                project,
+                version,
+                area,
+                ..
+            } => {
+                let target = self.drag_layout.project_target(surface, y, area, project)?;
+                Command::PlaceProject {
+                    project,
+                    expected_updated_at: version,
+                    area: target.area,
+                }
+            }
+        };
+        Some(Request::Run(Purpose::Drop, Box::new(command)))
     }
 
     pub(super) fn cancel_drag(&mut self) {

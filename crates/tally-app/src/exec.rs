@@ -81,6 +81,11 @@ pub fn execute(store: &mut Store, command: &Command, clock: Clock) -> Result<Don
             expected_updated_at,
             title,
         } => rename_project(store, *project, *expected_updated_at, title, clock),
+        Command::PlaceProject {
+            project,
+            expected_updated_at,
+            area,
+        } => place_project(store, *project, *expected_updated_at, *area, clock),
         Command::RenameArea {
             area,
             expected_updated_at,
@@ -795,6 +800,38 @@ fn live_project(s: &Snapshot, id: ProjectId) -> Result<&Project> {
             p.status.is_open() && !Deleted::of_project(p, area).is_trashed()
         })
         .ok_or_else(|| Error::Conflict("проект больше недоступен".into()))
+}
+
+fn place_project(
+    store: &mut Store,
+    id: ProjectId,
+    expected: Timestamp,
+    area: AreaId,
+    clock: Clock,
+) -> Result<Done> {
+    change(store, clock, |s, _| {
+        let mut project = live_project(s, id)?.clone();
+        if project.sync.updated_at != expected {
+            return Err(Error::Conflict(
+                "проект изменился. Перетащите его снова".into(),
+            ));
+        }
+        let area = live_area(s, area)?;
+        let area_title = area.title.clone();
+        let action = format!(
+            "перенос проекта «{}» в область «{area_title}»",
+            project.title
+        );
+        project.area = Some(area.id);
+        Ok(Changed {
+            action,
+            effect: Effect::ProjectMoved {
+                title: project.title.clone(),
+                area: area_title,
+            },
+            records: vec![Record::Project(project)],
+        })
+    })
 }
 
 fn rename_project(

@@ -163,7 +163,10 @@ impl Inner {
             window.get_task_view_height(),
             expanded,
         );
-        let pin = self.drag_source.map(|source| source.index).or(editor);
+        let pin = self
+            .drag_source
+            .and_then(super::drag::Source::list_pin)
+            .or(editor);
         self.viewports.main.sync(
             bounds,
             pin,
@@ -181,11 +184,13 @@ impl Inner {
             window.get_side_view_height(),
             None,
         );
+        let side_pin = self.drag_source.and_then(super::drag::Source::side_pin);
         self.viewports.side.sync(
             bounds,
-            None,
+            side_pin,
             |index, top| {
                 Some(ui::PositionedSide {
+                    index: i32::try_from(index).ok()?,
                     top,
                     item: self.sidebar.row_data(index)?,
                 })

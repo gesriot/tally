@@ -20,6 +20,7 @@ export struct SideItem {
     selected: bool,
     icon: Icon,
     progress: float,
+    draggable: bool,
 }
 
 export struct RowItem {
@@ -49,6 +50,7 @@ export struct PositionedTask {
 }
 
 export struct PositionedSide {
+    index: int,
     top: length,
     item: SideItem,
 }

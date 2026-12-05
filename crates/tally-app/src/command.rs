@@ -55,6 +55,12 @@ pub enum Command {
         expected_updated_at: Timestamp,
         title: String,
     },
+    /// Положить проект в область. Версия – та, которую взяли в начале жеста.
+    PlaceProject {
+        project: ProjectId,
+        expected_updated_at: Timestamp,
+        area: AreaId,
+    },
     RenameArea {
         area: AreaId,
         expected_updated_at: Timestamp,
@@ -274,6 +280,10 @@ pub enum Effect {
     },
     ProjectRenamed {
         title: String,
+    },
+    ProjectMoved {
+        title: String,
+        area: String,
     },
     AreaRenamed {
         title: String,
